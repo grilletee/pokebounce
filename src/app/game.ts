@@ -107,6 +107,7 @@ import {
   type CardTextContext,
   CatchView,
   type CatchViewState,
+  ChallengesScreen,
   CollectionScreen,
   type ControlScheme,
   CreditsScreen,
@@ -193,6 +194,7 @@ import {
 } from './layout';
 import { FrameMetrics, type Stats, summarize } from './metrics';
 import { AccountController } from './online/accountController';
+import { ChallengesController } from './online/challengesController';
 import { createOnlineSession, messageOf } from './online/session';
 import {
   downloadProfile,
@@ -444,6 +446,7 @@ type Screen =
   | 'credits'
   | 'settings'
   | 'account'
+  | 'challenges'
   | 'playing'
   | 'results';
 
@@ -688,8 +691,9 @@ export async function startGame(host: HTMLElement): Promise<void> {
   const firstChoices = world.classics;
   const collectionScreen = new CollectionScreen(host, art);
   const gachaScreen = new GachaScreen(host, art);
-  // Sprint 6A: logging in and the account.
+  // Sprint 6A: logging in and the account; the challenges and their ranking.
   const accountScreen = new AccountScreen(host);
+  const challengesScreen = new ChallengesScreen(host);
   const catalog = world.catalog;
   const catalogOf = world.catalogOf;
   const dexPool = world.dexPool;
@@ -731,6 +735,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
     collectionScreen.hide();
     gachaScreen.hide();
     accountScreen.hide();
+    challengesScreen.hide();
     // Nothing of the last run stays over a menu (the sign of its wave, 4G-I).
     cartel.hide();
   };
@@ -825,6 +830,15 @@ export async function startGame(host: HTMLElement): Promise<void> {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
+  });
+  const challengeBoard = new ChallengesController(online, challengesScreen, {
+    name: (id) => pokemonName(id),
+    sprite: (id) => art.spriteUrl(id),
+    wideLayout: layout === 'b',
+    onPlay: (mode, species) => startRun(species, mode),
+    onLogin: () => showAccount(),
+    onBack: () => showMenu(),
+    now: () => Date.now(),
   });
   // The menu and the account screen follow the session (a login coming back, a server asleep...).
   online.onChange(() => {
@@ -1249,7 +1263,9 @@ export async function startGame(host: HTMLElement): Promise<void> {
         onSettings: showSettings,
         onCredits: showCredits,
         // Sprint 6A: only with a server.
-        ...(online.enabled ? { onAccount: showAccount, accountHint: accountHint() } : {}),
+        ...(online.enabled
+          ? { onAccount: showAccount, accountHint: accountHint(), onChallenges: showChallenges }
+          : {}),
       },
       onlineFooter(),
       {
@@ -1294,6 +1310,12 @@ export async function startGame(host: HTMLElement): Promise<void> {
     if (state.kind === 'offline') return 'Sin conexión con el servidor: juegas como invitado.';
     if (state.kind === 'unregistered') return 'Termina de crear tu cuenta en «Cuenta».';
     return '';
+  }
+  /** Sprint 6A: the daily and weekly challenges and their ranking. */
+  function showChallenges(): void {
+    screen = 'challenges';
+    hideMenus();
+    challengeBoard.open();
   }
   /** Sprint 6A: the account (logging in, the cloud save, exporting and deleting). */
   function showAccount(): void {

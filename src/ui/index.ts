@@ -19,6 +19,13 @@ export type { ArtLookup } from './cardView';
 export { buildCardArt, STEP_COLOR, spriteTile } from './cardView';
 export type { CatchViewState } from './catchView';
 export { CatchView, chanceText, ringColor, THROW_MS } from './catchView';
+export {
+  type ChallengeCard,
+  type ChallengesActions,
+  ChallengesScreen,
+  type ChallengesView,
+  type RankRow,
+} from './challengesScreen';
 export { shadeHex } from './cinema';
 export { CollectionScreen, type DexTile, filterDex } from './collectionScreen';
 export {

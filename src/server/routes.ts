@@ -1,4 +1,5 @@
 import { accountRoutes } from './accounts';
+import { challengeRoutes } from './challenges';
 import type { Route } from './context';
 import { economyRoutes } from './economy';
 import { runRoutes } from './runs';
@@ -9,5 +10,6 @@ export function allRoutes(): Record<string, Route> {
     ...accountRoutes(),
     ...economyRoutes(),
     ...runRoutes(),
+    ...challengeRoutes(),
   };
 }
