@@ -184,7 +184,7 @@ import {
 } from './layout';
 import { FrameMetrics, type Stats, summarize } from './metrics';
 import { AccountController } from './online/accountController';
-import { createOnlineSession } from './online/session';
+import { createOnlineSession, messageOf } from './online/session';
 import {
   downloadProfile,
   type LoadedProfile,
@@ -1185,6 +1185,21 @@ export async function startGame(host: HTMLElement): Promise<void> {
       },
     );
   };
+  /**
+   * Sprint 6A: an action the server decides (a draw, a level). One at a time (a second click while
+   * the first is on its way does nothing); a refusal or a lost connection is said in a toast.
+   */
+  let cloudBusy = false;
+  function cloudAction<T>(ask: () => Promise<T>, done: (result: T) => void): void {
+    if (cloudBusy) return;
+    cloudBusy = true;
+    void ask()
+      .then(done)
+      .catch((error: unknown) => overlay.showToast(messageOf(error), performance.now()))
+      .finally(() => {
+        cloudBusy = false;
+      });
+  }
   /** Sprint 6A: what the menu says of the session. */
   function accountHint(): string {
     const state = online.state;
@@ -1284,6 +1299,18 @@ export async function startGame(host: HTMLElement): Promise<void> {
       selected,
       (species) => showCollection(species),
       (species) => {
+        // Sprint 6A: with a cloud account the server raises it (it holds the candies).
+        if (online.cloudProfile !== null) {
+          cloudAction(
+            () => online.need().levelUp(species),
+            (r) => {
+              online.setProfile(r.profile);
+              sound.play('evolve', performance.now());
+              if (screen === 'collection') showCollection(species);
+            },
+          );
+          return;
+        }
         const next = levelUp(profileState.profile, species);
         if (next !== profileState.profile) {
           setProfile(next);
@@ -1418,54 +1445,70 @@ export async function startGame(host: HTMLElement): Promise<void> {
           showGacha();
         },
         onDraw: (count) => {
+          // 4W, block 6: no sound here (it told the best rarity before the sphere did); the reveal
+          // plays its own, each at its moment. The banner behind updates first (coins, pity); the
+          // reveal goes over it.
+          const reveal = (
+            pulls: readonly {
+              species: string;
+              stars: 3 | 4 | 5 | 6;
+              isNew: boolean;
+              candies: number;
+              featured: boolean;
+            }[],
+          ): void => {
+            showGacha();
+            gachaScreen.showReveal(
+              pulls.map((pull) => ({
+                species: pull.species,
+                final: catalogOf.get(pull.species)?.final ?? pull.species,
+                type: config.species[pull.species]?.type,
+                types: catalogOf.get(pull.species)?.types ?? [],
+                dex: catalogOf.get(pull.species)?.dex ?? 0,
+                stars: pull.stars,
+                isNew: pull.isNew,
+                candies: pull.candies,
+                featured: pull.featured,
+              })),
+              showGacha,
+            );
+          };
           // 4X: the last tab is the legendary banner: one key, one draw.
-          if (legend !== null && gachaSelected === banners.length) {
+          const legendTab = legend !== null && gachaSelected === banners.length;
+          const banner = banners[gachaSelected];
+          // Sprint 6A: with a cloud account the server draws (its seed is secret, its day rules).
+          if (online.cloudProfile !== null) {
+            if (legendTab) {
+              cloudAction(
+                () => online.need().drawLegend(),
+                (r) => {
+                  online.setProfile(r.profile);
+                  if (screen === 'gacha') reveal([{ ...r.pull, featured: r.pull.legendary }]);
+                },
+              );
+            } else if (banner !== undefined) {
+              cloudAction(
+                () => online.need().draw(banner.key, count),
+                (r) => {
+                  online.setProfile(r.profile);
+                  if (screen === 'gacha') reveal(r.pulls);
+                },
+              );
+            }
+            return;
+          }
+          if (legend !== null && legendTab) {
             const opened = drawLegend(profileState.profile, legend, GACHA_RULES);
             if (!opened.ok) return;
             setProfile(opened.profile);
-            showGacha();
-            const pull = opened.pull;
-            gachaScreen.showReveal(
-              [
-                {
-                  species: pull.species,
-                  final: catalogOf.get(pull.species)?.final ?? pull.species,
-                  type: config.species[pull.species]?.type,
-                  types: catalogOf.get(pull.species)?.types ?? [],
-                  dex: catalogOf.get(pull.species)?.dex ?? 0,
-                  stars: pull.stars,
-                  isNew: pull.isNew,
-                  candies: pull.candies,
-                  featured: pull.legendary,
-                },
-              ],
-              showGacha,
-            );
+            reveal([{ ...opened.pull, featured: opened.pull.legendary }]);
             return;
           }
-          const banner = banners[gachaSelected];
           if (banner === undefined) return;
           const result = drawGacha(profileState.profile, banner, GACHA_RULES, count);
           if (!result.ok) return;
           setProfile(result.profile);
-          // 4W, block 6: no sound here (it told the best rarity before the sphere did); the reveal
-          // plays its own, each at its moment.
-          // The banner behind updates first (coins, pity); the reveal goes over it.
-          showGacha();
-          gachaScreen.showReveal(
-            result.pulls.map((pull) => ({
-              species: pull.species,
-              final: catalogOf.get(pull.species)?.final ?? pull.species,
-              type: config.species[pull.species]?.type,
-              types: catalogOf.get(pull.species)?.types ?? [],
-              dex: catalogOf.get(pull.species)?.dex ?? 0,
-              stars: pull.stars,
-              isNew: pull.isNew,
-              candies: pull.candies,
-              featured: pull.featured,
-            })),
-            showGacha,
-          );
+          reveal(result.pulls);
         },
         onBack: showMenu,
       },
