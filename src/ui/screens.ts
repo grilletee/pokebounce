@@ -102,6 +102,12 @@ export interface MenuActions {
   readonly onGacha: () => void;
   readonly onSettings: () => void;
   readonly onCredits: () => void;
+  /** Sprint 6A: the daily and weekly challenges and their ranking (only with a server). */
+  readonly onChallenges?: () => void;
+  /** Sprint 6A: logging in, the cloud save and the account (only with a server). */
+  readonly onAccount?: () => void;
+  /** Sprint 6A: what the account entry says under it ("Invitado", the nickname...). */
+  readonly accountHint?: string;
 }
 
 /**
@@ -154,13 +160,28 @@ export class StartScreen {
         : 'display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:6px 10px;min-width:250px;',
     );
     menu.dataset.menuBox = '';
-    const entries: readonly [string, string, string, () => void][] = [
+    const entries: [string, string, string, () => void][] = [
       ['play', 'Jugar', 'Una partida con tus Pokémon', actions.onPlay],
+    ];
+    if (actions.onChallenges !== undefined) {
+      entries.push([
+        'challenges',
+        'Retos',
+        'Reto diario y semanal, con ranking',
+        actions.onChallenges,
+      ]);
+    }
+    entries.push(
       ['collection', 'Pokédex', 'Tu colección y sus caramelos', actions.onCollection],
       ['gacha', 'Gacha', 'Tira con tus monedas', actions.onGacha],
+    );
+    if (actions.onAccount !== undefined) {
+      entries.push(['account', 'Cuenta', actions.accountHint ?? 'Tu cuenta', actions.onAccount]);
+    }
+    entries.push(
       ['settings', 'Ajustes', 'Controles, pantalla y sonido', actions.onSettings],
       ['credits', 'Créditos', 'Quién hizo qué', actions.onCredits],
-    ];
+    );
     const hint = el('div', 'font-size:12px;min-height:16px;', entries[0]?.[2] ?? '');
     hint.dataset.menuHint = '';
     entries.forEach(([id, label, tip, action], index) => {
@@ -368,6 +389,39 @@ const MENU_ICONS: Readonly<Record<string, readonly [string, string, string, read
       '..aaaac..',
       '...aac...',
       '....c....',
+    ],
+  ],
+  // Sprint 6A: a trophy (the challenges and their ranking) and a trainer's head (the account).
+  challenges: [
+    '#ffb347',
+    '#ffe6b8',
+    '#a8611e',
+    [
+      'aaaaaaaaa',
+      'cabbbbac.',
+      '.abaaaac.',
+      '.aaaaaac.',
+      '..aaaac..',
+      '...aac...',
+      '....a....',
+      '..aaaaa..',
+      '.ccccccc.',
+    ],
+  ],
+  account: [
+    '#7fd1a0',
+    '#d8f6e2',
+    '#2f6e4a',
+    [
+      '...ccc...',
+      '..aaaaa..',
+      '..abbaa..',
+      '..aaaaa..',
+      '...aaa...',
+      '.caaaaac.',
+      'caaabaaac',
+      'caaaaaaac',
+      'ccccccccc',
     ],
   ],
 };

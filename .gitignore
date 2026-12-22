@@ -19,6 +19,13 @@ smoke*.png
 # Sprites downloaded by fetch-data (PokeAPI/sprites); never committed, fetched per build
 src/assets/sprites/
 
+# Sprint 6A: the server bundle (pnpm build:server) and the Supabase CLI's local files
+supabase/functions/api/build/
+supabase/.temp/
+supabase/.branches/
+.env.local
+.env.*.local
+
 # Output of pnpm playtest
 playtest-out/
 

@@ -1,31 +1,59 @@
 import { posix } from 'node:path';
 import { parse } from '@babel/parser';
 
-export type Layer = 'domain' | 'data' | 'meta' | 'render' | 'ui' | 'app';
+export type Layer = 'domain' | 'data' | 'meta' | 'online' | 'server' | 'render' | 'ui' | 'app';
 
 /**
  * Which layers a layer may import from (see Arquitectura-v0 / ADR-006). `meta` (ADR-025, 4G-I): the
  * persistent profile, the gacha and the rewards; it may read the domain and the data, the domain
  * never reads it, and the app joins them.
+ *
+ * Sprint 6A (ADR-061 §2): `online` is what the game and its server share (the API contract, the
+ * command codec, how a verifiable run is created); `server` is the server, built into its own
+ * bundle. The server never reads the app, the ui or the render, and the game never reads the server.
  */
 const ALLOWED_LAYERS: Record<Layer, readonly Layer[]> = {
   domain: ['domain'],
   data: ['data', 'domain'],
   meta: ['meta', 'domain', 'data'],
+  online: ['online', 'meta', 'domain', 'data'],
+  server: ['server', 'online', 'meta', 'domain', 'data'],
   render: ['render', 'domain'],
   ui: ['ui', 'domain'],
-  app: ['app', 'domain', 'data', 'meta', 'render', 'ui'],
+  app: ['app', 'domain', 'data', 'meta', 'online', 'render', 'ui'],
 };
 
-/** Bare package imports allowed per layer. The domain and the meta get none. */
+/** Bare package imports allowed per layer. The domain, the meta, online and the server get none. */
 const ALLOWED_PACKAGES: Record<Layer, readonly string[] | 'any'> = {
   domain: [],
   data: [],
   meta: [],
+  online: [],
+  server: [],
   render: ['pixi.js'],
   ui: [],
   app: 'any',
 };
+
+/**
+ * What the server may not touch (6A): the browser, and the clock and the randomness of the host,
+ * which it receives as dependencies (`ServerDeps.now`, `ServerDeps.random`) so that its tests can
+ * fix them. It may use `fetch` and `crypto` (its adapters talk to Supabase).
+ */
+const SERVER_BANNED_GLOBALS: ReadonlySet<string> = new Set([
+  'Date',
+  'performance',
+  'document',
+  'window',
+  'navigator',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'XMLHttpRequest',
+  'eval',
+]);
 
 /**
  * The only Math members the domain may use. They are exact (correctly rounded or pure
@@ -194,7 +222,9 @@ export function findViolations(file: string, source: string): string[] {
 
     // The meta (ADR-025) is pure too: no clock, no host and no Math.random (the gacha has its own
     // seeded stream in the profile); it may use the rest of Math (it is not part of a replay).
-    if (layer === 'meta') {
+    // Sprint 6A: `online` follows the same rules, and the server bans the browser, the clock and
+    // Math.random (they come in as dependencies).
+    if (layer === 'meta' || layer === 'online' || layer === 'server') {
       if (node.type !== 'Identifier' || typeof node.name !== 'string') return;
       if (isPropertyNamePosition(parent, key)) return;
       if (
@@ -206,11 +236,12 @@ export function findViolations(file: string, source: string): string[] {
       ) {
         report(
           node,
-          'Math.random is not allowed in the meta (use the seeded stream of the profile)',
+          `Math.random is not allowed in the ${layer} (use a seeded stream or ServerDeps.random)`,
         );
       }
-      if (DOMAIN_BANNED_GLOBALS.has(node.name)) {
-        report(node, `global "${node.name}" is not allowed in the meta`);
+      const banned = layer === 'server' ? SERVER_BANNED_GLOBALS : DOMAIN_BANNED_GLOBALS;
+      if (banned.has(node.name)) {
+        report(node, `global "${node.name}" is not allowed in the ${layer}`);
       }
       return;
     }

@@ -1,0 +1,9 @@
+import { accountRoutes } from './accounts';
+import type { Route } from './context';
+
+/** Every route of the server (sprint 6A), as `METHOD /path` after `/api`. */
+export function allRoutes(): Record<string, Route> {
+  return {
+    ...accountRoutes(),
+  };
+}

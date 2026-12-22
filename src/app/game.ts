@@ -1,20 +1,11 @@
 import pixelFontUrl from '../assets/fonts/PixelifySans.ttf?url';
 import {
   ART_SPECIES_IDS,
-  BANNER_NAMES,
-  BANNER_ROTATION,
-  FIVE_STAR_LINES,
   GACHA_RULES,
   gameConfig,
-  generationOf,
-  LEGENDARY_SPECIES,
   MOVE_NAMES,
-  POKEDEX_IDS,
   POKEMON_NAMES,
-  PSEUDO_LINES,
   REGIONS,
-  SHOWCASE_LINES,
-  STARTER_LINES,
   STARTER_SPECIES,
 } from '../data';
 import {
@@ -66,7 +57,6 @@ import {
   activeBanners,
   addSeen,
   applyUpgrades,
-  buildCatalog,
   CANDIES_PER_BOSS,
   CANDIES_PER_RUN,
   CAUGHT_CANDIES,
@@ -77,7 +67,6 @@ import {
   dexCounts,
   drawGacha,
   drawLegend,
-  gachaPool,
   legendBanner,
   legendView,
   levelUp,
@@ -93,8 +82,10 @@ import {
   startLevelOf,
   weekEndsDay,
 } from '../meta';
+import { gachaWorld } from '../online';
 import { Renderer } from '../render';
 import {
+  AccountScreen,
   AttackNamer,
   attackKey,
   BOSS_DEFEAT_MS,
@@ -192,6 +183,8 @@ import {
   saveLayout,
 } from './layout';
 import { FrameMetrics, type Stats, summarize } from './metrics';
+import { AccountController } from './online/accountController';
+import { createOnlineSession } from './online/session';
 import {
   downloadProfile,
   type LoadedProfile,
@@ -441,6 +434,7 @@ type Screen =
   | 'gacha'
   | 'credits'
   | 'settings'
+  | 'account'
   | 'playing'
   | 'results';
 
@@ -677,53 +671,24 @@ export async function startGame(host: HTMLElement): Promise<void> {
   // 4X (decision 4): every profile owns the four classic starters; the starters of the other regions
   // come from the weekly starter banner.
   // In Pokédex order, the order of the grid, so the keys 1-4 pick what is shown in that place.
-  const firstChoices = STARTER_SPECIES.filter((id) => gameConfig.species[id] !== undefined).sort(
-    (a, b) => (POKEDEX_IDS[a] ?? 0) - (POKEDEX_IDS[b] ?? 0),
-  );
+  // The gacha (4G-J, ADR-057; 4X): its catalogue, the legendaries (★6, from keys: not in the coin
+  // catalogue, but the Pokédex and the choice of a starter show them like the rest) and the weekly
+  // banners by the real date. Sprint 6A: built by `gachaWorld`, the same function the server uses, so
+  // the banners the game shows are the ones the server draws on.
+  const world = gachaWorld(gameConfig);
+  const firstChoices = world.classics;
   const collectionScreen = new CollectionScreen(host, art);
   const gachaScreen = new GachaScreen(host, art);
-  const pool = gachaPool(gameConfig);
-  // The gacha (4G-J, ADR-057): its catalogue, the banners of the day and the rate table, all from data.
-  const catalog = buildCatalog(gameConfig, {
-    rules: GACHA_RULES,
-    fiveStar: FIVE_STAR_LINES,
-    dexOf: (id) => POKEDEX_IDS[id] ?? 0,
-    genOf: generationOf,
-  });
-  // 4X: the legendaries (★6, from keys) are not in the coin catalogue, but the Pokédex and the choice
-  // of a starter show them like the rest.
-  const legendEntries: CatalogEntry[] = LEGENDARY_SPECIES.flatMap((id) => {
-    const def = gameConfig.species[id];
-    if (def === undefined) return [];
-    const dexNo = POKEDEX_IDS[id] ?? 0;
-    return [
-      {
-        species: id,
-        stars: 6,
-        types: typesOfSpecies(def),
-        final: id,
-        dex: dexNo,
-        gen: generationOf(dexNo, id),
-      },
-    ];
-  });
-  const catalogOf = new Map([...catalog, ...legendEntries].map((entry) => [entry.species, entry]));
-  const dexPool = [...pool, ...legendEntries.map((e) => e.species)];
+  // Sprint 6A: logging in and the account.
+  const accountScreen = new AccountScreen(host);
+  const catalog = world.catalog;
+  const catalogOf = world.catalogOf;
+  const dexPool = world.dexPool;
+  const bannerInput = world.bannerInput;
   // 4V: the balls of the rare Pokémon wear a halo on the field (violet for a ★4, gold for a ★5).
   renderer.setRarity(Uint8Array.from(speciesIds, (id) => catalogOf.get(id)?.stars ?? 0));
   // ?nofeel: no sparks, numbers or deaths of the hits (to measure what they cost).
   if (params.has('nofeel')) renderer.setFeel(false);
-  // 4X: the weekly banners by the real date: a pseudo-legendary, a starter (not the four classics,
-  // which everyone has), two "Pokémon con estilo", and the legendary banner of keys.
-  const bannerInput = {
-    rotation: BANNER_ROTATION,
-    names: BANNER_NAMES,
-    pseudo: PSEUDO_LINES,
-    starters: STARTER_LINES.filter((id) => !STARTER_SPECIES.includes(id)),
-    showcase: SHOWCASE_LINES,
-    legends: LEGENDARY_SPECIES,
-    showcaseShare: GACHA_RULES.showcase4Share,
-  };
   // ?debug&day=N shows the banners of another day (days since 1970-01-01), to try the rotation.
   const debugDay = Number(params.get('day'));
   const today = (): number =>
@@ -756,6 +721,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
     starterScreen.hide();
     collectionScreen.hide();
     gachaScreen.hide();
+    accountScreen.hide();
     // Nothing of the last run stays over a menu (the sign of its wave, 4G-I).
     cartel.hide();
   };
@@ -821,10 +787,42 @@ export async function startGame(host: HTMLElement): Promise<void> {
     };
   }
   let saveStatus = '';
+  // Sprint 6A (ADR-061): the online session. Without a configured server it is `off` and the game is
+  // the guest game of always. With a cloud account, the profile on screen is the server's copy, and
+  // only the server changes it (every action asks it); the guest save of the browser stays as it was.
+  const online = createOnlineSession(store);
+  const profileNow = (): Profile => online.cloudProfile ?? profileState.profile;
   const setProfile = (next: Profile): void => {
+    // The cloud profile is never changed here: the server sends the new one after every action.
+    if (online.cloudProfile !== null) return;
     profileState = { profile: next, writable: profileState.writable };
     saveProfile(store, profileState);
   };
+  const account = new AccountController(online, accountScreen, {
+    guestProfile: () => profileState.profile,
+    known: knownSpecies,
+    classics: world.classics,
+    onBack: () => showMenu(),
+    privacyUrl: './legal/privacidad.html',
+    termsUrl: './legal/terminos.html',
+    now: () => Date.now(),
+    download: (name, json) => {
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  });
+  // The menu and the account screen follow the session (a login coming back, a server asleep...).
+  online.onChange(() => {
+    if (screen === 'account') account.show();
+    else if (screen === 'menu') showMenu();
+  });
+  if (!bench) void online.start();
   /** Species met in the run on screen, for the Pokédex (added when it ends). */
   const seenThisRun = new Set<number>();
   const coarse = window.matchMedia?.('(pointer: coarse)').matches === true;
@@ -944,7 +942,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
     window.__charge = () => {
       for (const member of run.team) member.charge = 999;
     };
-    window.__profile = () => profileState.profile;
+    window.__profile = () => profileNow();
     window.__debug = () => ({
       tick: run.tickCount,
       playerX: run.player.x,
@@ -1060,7 +1058,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
     ids.flatMap((id) => {
       const type = config.species[id]?.type;
       if (type === undefined) return [];
-      const owned = profileState.profile.owned[id];
+      const owned = profileNow().owned[id];
       const note =
         owned === undefined
           ? ''
@@ -1083,7 +1081,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
             ? {}
             : {
                 level: owned.level,
-                candies: profileState.profile.candies[id] ?? 0,
+                candies: profileNow().candies[id] ?? 0,
                 nextCost: levelUpCost(owned.level),
               }),
         },
@@ -1157,7 +1155,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
     creditsScreen.hide();
     settingsScreen.hide();
     hideMenus();
-    const p = profileState.profile;
+    const p = profileNow();
     // 4G-J: your Pokémon walk under the menu (the last ones you got first); the starters before that.
     const walkers = Object.keys(p.owned).length > 0 ? Object.keys(p.owned).reverse() : firstChoices;
     startScreen.show(
@@ -1170,8 +1168,10 @@ export async function startGame(host: HTMLElement): Promise<void> {
         onGacha: () => showGacha(),
         onSettings: showSettings,
         onCredits: showCredits,
+        // Sprint 6A: only with a server.
+        ...(online.enabled ? { onAccount: showAccount, accountHint: accountHint() } : {}),
       },
-      '',
+      onlineFooter(),
       {
         coins: p.coins,
         owned: catalog.filter((e) => p.owned[e.species] !== undefined).length,
@@ -1185,12 +1185,33 @@ export async function startGame(host: HTMLElement): Promise<void> {
       },
     );
   };
+  /** Sprint 6A: what the menu says of the session. */
+  function accountHint(): string {
+    const state = online.state;
+    if (state.kind === 'cloud') return `En la nube como ${state.player.nickname}`;
+    if (state.kind === 'unregistered') return 'Termina de crear tu cuenta';
+    if (state.kind === 'offline') return 'Sin conexión: juegas como invitado';
+    return 'Invitado · inicia sesión para guardar en la nube';
+  }
+  function onlineFooter(): string {
+    const state = online.state;
+    if (state.kind === 'cloud') return `☁ ${state.player.nickname}`;
+    if (state.kind === 'offline') return 'Sin conexión con el servidor: juegas como invitado.';
+    if (state.kind === 'unregistered') return 'Termina de crear tu cuenta en «Cuenta».';
+    return '';
+  }
+  /** Sprint 6A: the account (logging in, the cloud save, exporting and deleting). */
+  function showAccount(): void {
+    screen = 'account';
+    hideMenus();
+    account.show();
+  }
   /** Jugar: the Pokémon to start with (4G-I: on its own screen). */
   function showStarters(): void {
     screen = 'starters';
     hideMenus();
-    const first = !profileState.profile.firstStarterChosen;
-    starters = starterOptions(starterChoices(profileState.profile, firstChoices));
+    const first = !profileNow().firstStarterChosen;
+    starters = starterOptions(starterChoices(profileNow(), firstChoices));
     starterScreen.show(
       first ? 'Tu primer Pokémon' : 'Elige con quién juegas',
       starters,
@@ -1205,15 +1226,27 @@ export async function startGame(host: HTMLElement): Promise<void> {
   }
   /** A run starts: the first time, the chosen starter joins the collection (4G-I, 4G-J). */
   const pickStarter = (id: string): void => {
-    if (!canStartWith(profileState.profile, firstChoices, id)) return;
-    setProfile(chooseFirstStarter(profileState.profile, firstChoices, id));
+    const p = profileNow();
+    if (!canStartWith(p, firstChoices, id)) return;
+    if (online.cloudProfile !== null) {
+      // Sprint 6A: the tutorial flag lives in the cloud profile too (the answer can come later).
+      if (!p.firstStarterChosen) {
+        void online
+          .need()
+          .tutorialSeen()
+          .then((r) => online.setProfile(r.profile))
+          .catch(() => {});
+      }
+    } else {
+      setProfile(chooseFirstStarter(p, firstChoices, id));
+    }
     startRun(id);
   };
   /** The collection (4G-I): the Pokédex of the pool, and candies for permanent levels. */
   function showCollection(selected: string | null = null): void {
     screen = 'collection';
     hideMenus();
-    const entries = dex(profileState.profile, dexPool, gameConfig);
+    const entries = dex(profileNow(), dexPool, gameConfig);
     // 4W, block 4: the first visit says what the collection is for, once.
     const notice = markTip(store, 'collection') ? FIRST_COLLECTION_TIP : null;
     collectionScreen.show(
@@ -1277,7 +1310,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
     final: entry.final,
     types: entry.types,
     stars: entry.stars,
-    owned: profileState.profile.owned[entry.species] !== undefined,
+    owned: profileNow().owned[entry.species] !== undefined,
   });
   const featuredOf = (ids: readonly string[]) =>
     ids.flatMap((id) => {
@@ -1291,7 +1324,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
   function showGacha(): void {
     screen = 'gacha';
     hideMenus();
-    const p = profileState.profile;
+    const p = profileNow();
     const day = today();
     const banners = activeBanners(catalog, bannerInput, day);
     const legend = legendBanner(catalog, bannerInput, day);

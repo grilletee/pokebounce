@@ -1,0 +1,32 @@
+# Supabase project settings for PokéBounce (sprint 6A, ADR-061). Used by the Supabase CLI
+# (`supabase link`, `supabase db push`, `supabase functions deploy`). Secrets never go here: they are
+# set with `supabase secrets set` and in the dashboard (see the guide in the vault).
+project_id = "pokebounce"
+
+[auth]
+# The pages that may receive the login redirect (GitHub Pages and local development).
+site_url = "https://grilletee.github.io/pokebounce/"
+additional_redirect_urls = [
+  "https://grilletee.github.io/pokebounce/",
+  "http://localhost:5173/",
+]
+# Accounts only through Google and Discord (no passwords of our own, no email sign-up).
+enable_signup = true
+
+[auth.email]
+enable_signup = false
+
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+
+[auth.external.discord]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_DISCORD_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_DISCORD_SECRET)"
+
+[functions.api]
+# The function checks the tokens itself (src/server/supabase.ts): public routes (the ranking, the
+# challenges) need none, and the gateway must not refuse them.
+verify_jwt = false

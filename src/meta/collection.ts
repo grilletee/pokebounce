@@ -25,7 +25,8 @@ export function levelUp(profile: Profile, species: string): Profile {
   return {
     ...profile,
     candies: nextCandies,
-    owned: { ...profile.owned, [species]: { level: owned.level + 1 } },
+    // Sprint 6A: the level goes up, the origin (a Pokémon uploaded from a guest save) stays.
+    owned: { ...profile.owned, [species]: { ...owned, level: owned.level + 1 } },
   };
 }
 

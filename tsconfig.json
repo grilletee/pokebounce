@@ -16,8 +16,17 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "vite.config.ts", "vitest.bench.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "vite.config.ts",
+    "vite.server.config.ts",
+    "vitest.bench.config.ts",
+    "tools/rules-version.ts",
+    "tools/dev-server"
+  ]
 }

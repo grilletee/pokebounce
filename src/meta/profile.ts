@@ -22,6 +22,12 @@ export const MAX_PERMANENT_LEVEL = 10;
 export interface OwnedPokemon {
   /** Its permanent level as a starter, 1..MAX_PERMANENT_LEVEL (candies raise it). */
   readonly level: number;
+  /**
+   * Sprint 6A (ADR-061): where it came from when it is not the server's own doing. `guest`: it was
+   * uploaded from a guest save (once, capped), so a future trade will refuse it. Absent: earned on
+   * this profile (the gacha, the classic starters).
+   */
+  readonly origin?: 'guest';
 }
 
 /** One draw of the history (4G-J), newest first in `GachaState.history`. */
@@ -171,7 +177,8 @@ export function migrateProfile(
   for (const [id, value] of Object.entries(ownedRaw)) {
     if (!known(id)) continue;
     const level = isRecord(value) ? int(value.level, 1, MAX_PERMANENT_LEVEL, 1) : 1;
-    owned[id] = { level };
+    owned[id] =
+      isRecord(value) && value.origin === 'guest' ? { level, origin: 'guest' } : { level };
   }
   const caught: Record<string, number> = {};
   if (version >= 3 && isRecord(raw.caught)) {
