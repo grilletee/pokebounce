@@ -29,6 +29,7 @@ import {
   type GameEvent,
   type GameType,
   guardAfterReplace,
+  hashRun,
   isJoinEncounter,
   moveIdOf,
   nextStep,
@@ -82,7 +83,15 @@ import {
   startLevelOf,
   weekEndsDay,
 } from '../meta';
-import { gachaWorld } from '../online';
+import {
+  type ChallengeMode,
+  configHash,
+  encodeRecording,
+  gachaWorld,
+  normalizeCommand,
+  RULES_VERSION,
+  startVerifiedRun,
+} from '../online';
 import { Renderer } from '../render';
 import {
   AccountScreen,
@@ -1098,15 +1107,86 @@ export async function startGame(host: HTMLElement): Promise<void> {
     return `${theme.name} (${types.map(typeName).join(' / ')})${hint}`;
   };
 
-  const startRun = (species: string): void => {
+  /**
+   * Sprint 6A (ADR-061 §4): with a cloud account a run is a ticket of the server, which chooses its
+   * seed and fixes its setup; the run records every command (normalised) and the server replays it
+   * when it ends. `?debug`, `?tune`, `?seed` and the benches change the run, so they never go online.
+   */
+  const onlineEligible =
+    !bench && !showDebug && !params.has('tune') && !params.has('seed') && !params.has('legend');
+  let ticket: {
+    readonly runId: string;
+    readonly mode: ChallengeMode;
+    readonly challengeId: string | null;
+  } | null = null;
+  let runMode: ChallengeMode = 'free';
+  /** Why the run on screen does not count online ('' when it does, or for a guest). */
+  let unverified = 'Esta partida empezó antes de conectar con tu cuenta: no cuenta en la nube.';
+  let recording: Command[] = [];
+  let startingRun = false;
+  const startRun = (species: string, mode: ChallengeMode = runMode): void => {
+    runMode = mode;
+    if (online.cloudProfile === null) {
+      unverified = '';
+      beginRun(species, null);
+      return;
+    }
+    if (!onlineEligible) {
+      unverified = 'Partida de prueba (?debug, ?tune o ?seed): no cuenta online.';
+      beginRun(species, null);
+      return;
+    }
+    if (startingRun) return;
+    startingRun = true;
+    overlay.showToast('Preparando la partida…', performance.now());
+    void online
+      .need()
+      .startRun({
+        mode,
+        starter: species,
+        layout,
+        rulesVersion: RULES_VERSION,
+        configHash: configHash(gameConfig),
+      })
+      .then((r) => {
+        ticket = { runId: r.runId, mode, challengeId: r.challengeId };
+        unverified = '';
+        beginRun(species, startVerifiedRun(gameConfig, r.setup));
+      })
+      .catch((error: unknown) => {
+        // A challenge needs the server; a free run is played anyway, without cloud rewards.
+        if (mode !== 'free') {
+          overlay.showToast(messageOf(error), performance.now());
+          return;
+        }
+        unverified = `Esta partida no cuenta en la nube: ${messageOf(error)}`;
+        overlay.showToast(unverified, performance.now());
+        beginRun(species, null);
+      })
+      .finally(() => {
+        startingRun = false;
+      });
+  };
+  const beginRun = (
+    species: string,
+    verified: { readonly run: Run; readonly config: GameConfig } | null,
+  ): void => {
     starter = species;
     // 4G-J: on a phone layout, full screen (no address bar: the whole height is the field). The tap
     // that chose the Pokémon is still a fresh gesture; a browser that refuses it just stays as it is.
     if (layout !== null && navigator.webdriver !== true && document.fullscreenElement === null) {
       void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     }
-    // "aplicarMejoras" (ADR-025): the profile only changes the config the run is created with.
-    run = createRun(applyUpgrades(config, profileState.profile, starter), newSeed(), starter);
+    recording = [];
+    if (verified === null) {
+      ticket = null;
+      // "aplicarMejoras" (ADR-025): the profile only changes the config the run is created with.
+      run = createRun(applyUpgrades(config, profileNow(), starter), newSeed(), starter);
+    } else {
+      // The server's setup, through the same function its replay uses (sprint 6A).
+      run = verified.run;
+      config = verified.config;
+    }
     seenThisRun.clear();
     writeSnapshot(run, prev, speciesCodes, config);
     writeSnapshot(run, curr, speciesCodes, config);
@@ -1255,7 +1335,8 @@ export async function startGame(host: HTMLElement): Promise<void> {
     } else {
       setProfile(chooseFirstStarter(p, firstChoices, id));
     }
-    startRun(id);
+    // The starter screen is always a free run (R on the results repeats whatever was played).
+    startRun(id, 'free');
   };
   /** The collection (4G-I): the Pokédex of the pool, and candies for permanent levels. */
   function showCollection(selected: string | null = null): void {
@@ -1600,10 +1681,56 @@ export async function startGame(host: HTMLElement): Promise<void> {
     const met = [...seenThisRun].map((code) => speciesIds[code] ?? '').filter(knownSpecies);
     // What the run leaves for good (4X): coins, the starter's candies, key fragments and the marks of
     // the captured bosses. Nothing of the run joins the collection (only the gacha does that).
-    const rewards = rewardsFor(profileState.profile, summary, starter);
+    // Sprint 6A: with a cloud account the server pays it once it has replayed the run; what is shown
+    // now is what it will pay (the same function on the same profile). A run that does not count
+    // online (no server at its start, ?debug) pays nothing.
+    const cloud = online.cloudProfile !== null;
+    const counts = !cloud || ticket !== null;
+    const rewards = counts
+      ? rewardsFor(profileNow(), summary, starter)
+      : { coins: 0, starterCandies: 0, fragments: 0, caught: [] };
     const earned = rewards.coins;
     const candies = rewards.starterCandies;
-    setProfile(recordRun(addSeen(profileState.profile, met), summary, starter));
+    const coinsBefore = profileNow().coins;
+    const fragmentsBefore = profileNow().legend.fragments;
+    if (!cloud) setProfile(recordRun(addSeen(profileState.profile, met), summary, starter));
+    const verifyLine = document.createElement('div');
+    verifyLine.dataset.verify = cloud ? (ticket === null ? 'unverified' : 'pending') : 'guest';
+    verifyLine.style.cssText = 'max-width:440px;font-size:13px;font-weight:700;min-height:16px;';
+    if (cloud && ticket === null) verifyLine.textContent = unverified;
+    if (cloud && ticket !== null) {
+      const sent = ticket;
+      ticket = null;
+      verifyLine.textContent = 'Verificando la partida en el servidor…';
+      const commands = encodeRecording(recording);
+      void online
+        .need()
+        .finishRun({
+          runId: sent.runId,
+          commands,
+          claimed: {
+            ticks: recording.length,
+            hash: hashRun(run),
+            score: summary.score,
+            result: summary.result,
+          },
+          seen: met,
+        })
+        .then((r) => {
+          online.setProfile(r.profile);
+          verifyLine.dataset.verify = 'verified';
+          verifyLine.style.color = '#9be29b';
+          verifyLine.textContent =
+            r.ranking === null
+              ? `✓ Partida verificada: ${r.rewards.coins} monedas a tu cuenta (tienes ${r.profile.coins}).`
+              : `✓ Verificada · ${r.ranking.improved ? '¡nuevo récord!' : `tu mejor: ${r.ranking.best}`} · puesto ${r.ranking.rank} en el reto`;
+        })
+        .catch((error: unknown) => {
+          verifyLine.dataset.verify = 'rejected';
+          verifyLine.style.color = '#ff9a8a';
+          verifyLine.textContent = `✗ ${messageOf(error)}`;
+        });
+    }
     screen = 'results';
     const candyText = earnedCandiesLine(starter, candies);
     // 4W, block 4: the first candies ever come with a word on what they are for, once.
@@ -1625,14 +1752,16 @@ export async function startGame(host: HTMLElement): Promise<void> {
         saved.isNewBest,
         () => input.requestRestart(),
         () => input.requestMenu(),
-        `+${earned} monedas (tienes ${profileState.profile.coins})${candyText === '' ? '' : ` · ${candyText}`}`,
-        [...tipLine(), ...extra],
+        `+${earned} monedas (tienes ${cloud ? coinsBefore + earned : profileState.profile.coins})${candyText === '' ? '' : ` · ${candyText}`}`,
+        [verifyLine, ...tipLine(), ...extra],
       );
     show([
       rewardsPanel(
         {
           fragments: rewards.fragments,
-          fragmentsNow: profileState.profile.legend.fragments,
+          fragmentsNow: cloud
+            ? fragmentsBefore + rewards.fragments
+            : profileState.profile.legend.fragments,
           perKey: GACHA_RULES.legend.keyFragments,
           caught: rewards.caught,
         },
@@ -2060,9 +2189,13 @@ export async function startGame(host: HTMLElement): Promise<void> {
     let snapshotMs = 0;
     let stopped = false; // a stage step pauses the game: no more ticks in this frame
     for (let s = 0; s < steps && !stopped; s++) {
-      const cmd = bench
+      const raw = bench
         ? benchCommand(run.tickCount)
         : nextCommand(run, input, POINTER_DEAD_ZONE, autoAim, scheme, config);
+      // Sprint 6A: a verified run ticks the normalised command (the same run, ADR-061 §4) and
+      // records it for the server's replay.
+      const cmd = ticket === null ? raw : normalizeCommand(raw);
+      if (ticket !== null) recording.push(cmd);
       const t0 = performance.now();
       const output = tick(run, cmd, config);
       const t1 = performance.now();
