@@ -29,7 +29,8 @@
     "bench:ultimates": "vitest run --config vitest.bench.config.ts ultimates",
     "bench:bosses": "vitest run --config vitest.bench.config.ts bosses",
     "bench:balance": "vitest run --config vitest.bench.config.ts balance",
-    "bench:run": "vitest run --config vitest.bench.config.ts run.bench"
+    "bench:run": "vitest run --config vitest.bench.config.ts run.bench",
+    "bench:replay": "vitest run --config vitest.bench.config.ts replay.bench"
   },
   "devDependencies": {
     "@babel/parser": "^8.1.0",
