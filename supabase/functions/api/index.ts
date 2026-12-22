@@ -20,7 +20,8 @@ const handler = createEdgeHandler({
     .filter((origin) => origin !== ''),
   now: () => Date.now(),
   random: () => crypto.getRandomValues(new Uint32Array(1))[0] ?? 0,
-  log: (event, fields) => console.log(JSON.stringify({ event, ...fields })),
+  log: (event: string, fields: Readonly<Record<string, unknown>>) =>
+    console.log(JSON.stringify({ event, ...fields })),
 });
 
 Deno.serve(handler);

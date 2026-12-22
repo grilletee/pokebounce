@@ -13,6 +13,7 @@
     "dev:server": "tsx tools/dev-server/index.ts",
     "build": "vite build",
     "build:server": "vite build --config vite.server.config.ts",
+    "edge:record": "tsx tools/edge-check/record.ts",
     "preview": "vite preview",
     "lint": "biome check .",
     "format": "biome check --write .",

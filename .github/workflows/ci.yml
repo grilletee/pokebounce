@@ -71,6 +71,29 @@ jobs:
             src/assets/cries
           key: fetch-data-v2-${{ hashFiles('tools/fetch-data/roster.json', 'tools/fetch-data/moves-overrides.json', 'tools/fetch-data/typechart.ts') }}-partial-${{ github.run_id }}
 
+  # Sprint 6A (ADR-061): the server bundle on Deno, the runtime of the Supabase Edge Functions. Runs
+  # recorded here on Node are replayed by the production bundle on Deno: same hashes (the determinism
+  # holds across runtimes) and the time of each replay in the log. It needs no account and no data
+  # cache (the server does not use the sprites).
+  edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:server
+      - run: pnpm edge:record
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/api/index.ts tools/edge-check/check.deno.ts
+      - run: deno run --allow-read tools/edge-check/check.deno.ts
+
   check:
     needs: data
     runs-on: ubuntu-latest
@@ -89,7 +112,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # The server's tests are part of `pnpm test` (in memory, no account needed: ADR-061).
       - run: pnpm test
+      # Sprint 6A: the server bundle of the Supabase Edge Function must build too.
+      - run: pnpm build:server
 
       - id: data-cache
         uses: actions/cache/restore@v4

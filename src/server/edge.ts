@@ -35,4 +35,6 @@ export function createEdgeHandler(env: EdgeEnv): (req: Request) => Promise<Respo
   });
 }
 
-export { RULES_VERSION };
+// For the CI's check on Deno (tools/edge-check): the same bundle replays runs recorded on Node.
+export { decodeRecording, replayRun } from '../online';
+export { gameConfig, RULES_VERSION };

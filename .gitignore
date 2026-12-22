@@ -21,6 +21,7 @@ src/assets/sprites/
 
 # Sprint 6A: the server bundle (pnpm build:server) and the Supabase CLI's local files
 supabase/functions/api/build/
+.edge-check/
 supabase/.temp/
 supabase/.branches/
 .env.local

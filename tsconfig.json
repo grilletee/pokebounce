@@ -27,6 +27,7 @@
     "vite.server.config.ts",
     "vitest.bench.config.ts",
     "tools/rules-version.ts",
-    "tools/dev-server"
+    "tools/dev-server",
+    "tools/edge-check/record.ts"
   ]
 }
