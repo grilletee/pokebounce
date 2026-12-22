@@ -437,6 +437,15 @@ function arrow(symbol = '→'): HTMLElement {
   return node;
 }
 
+/**
+ * Sprint 6A, block 6: the privacy policy and the terms (static pages of `public/legal`, in Spanish;
+ * each links its English version), linked from the menu and from the login.
+ */
+const LEGAL = {
+  privacyUrl: './legal/privacidad.html',
+  termsUrl: './legal/terminos.html',
+} as const;
+
 /** 4G-I: the title is a menu of its own; the starter is picked on its own screen. */
 type Screen =
   | 'menu'
@@ -817,8 +826,8 @@ export async function startGame(host: HTMLElement): Promise<void> {
     known: knownSpecies,
     classics: world.classics,
     onBack: () => showMenu(),
-    privacyUrl: './legal/privacidad.html',
-    termsUrl: './legal/terminos.html',
+    privacyUrl: LEGAL.privacyUrl,
+    termsUrl: LEGAL.termsUrl,
     now: () => Date.now(),
     download: (name, json) => {
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
@@ -1262,6 +1271,7 @@ export async function startGame(host: HTMLElement): Promise<void> {
         onGacha: () => showGacha(),
         onSettings: showSettings,
         onCredits: showCredits,
+        legal: LEGAL,
         // Sprint 6A: only with a server.
         ...(online.enabled
           ? { onAccount: showAccount, accountHint: accountHint(), onChallenges: showChallenges }
@@ -1343,6 +1353,8 @@ export async function startGame(host: HTMLElement): Promise<void> {
   }
   /** A run starts: the first time, the chosen starter joins the collection (4G-I, 4G-J). */
   const pickStarter = (id: string): void => {
+    // Sprint 6A: while the server prepares the chosen run, another pick (a key, a tap) is ignored.
+    if (startingRun) return;
     const p = profileNow();
     if (!canStartWith(p, firstChoices, id)) return;
     if (online.cloudProfile !== null) {

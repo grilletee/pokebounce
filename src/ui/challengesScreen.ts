@@ -159,7 +159,7 @@ export class ChallengesScreen {
         'font-size:13px;opacity:0.8;margin-bottom:4px;',
         view.total === 0
           ? 'Nadie lo ha jugado todavía. ¡Sé el primero!'
-          : `${view.total} jugadores`,
+          : `${view.total} ${view.total === 1 ? 'jugador' : 'jugadores'}`,
       ),
     );
     const line = (row: RankRow): HTMLElement => {

@@ -6,6 +6,7 @@ CLAUDE.local.md
 # Build and tooling
 node_modules/
 dist/
+dist-online/
 coverage/
 *.tsbuildinfo
 .vite/

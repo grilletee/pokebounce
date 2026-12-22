@@ -1,0 +1,64 @@
+/* The legal pages of the game (sprint 6A, block 6): plain, readable, light and dark. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7fb;
+  --fg: #1a1d2e;
+  --muted: #5b6078;
+  --line: #d6d9e6;
+  --link: #3550c8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0e24;
+    --fg: #e8ecf8;
+    --muted: #9aa3c4;
+    --line: #2a3156;
+    --link: #9fb4ff;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    16px / 1.6 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+a {
+  color: var(--link);
+}
+nav {
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+h1 {
+  font-size: 28px;
+  margin: 8px 0;
+}
+h2 {
+  font-size: 19px;
+  margin-top: 28px;
+}
+.meta {
+  color: var(--muted);
+  font-size: 14px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  display: block;
+  overflow-x: auto;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}

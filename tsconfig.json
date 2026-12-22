@@ -28,6 +28,7 @@
     "vitest.bench.config.ts",
     "tools/rules-version.ts",
     "tools/dev-server",
-    "tools/edge-check/record.ts"
+    "tools/edge-check/record.ts",
+    "tools/browser-bench/smoke-online.ts"
   ]
 }

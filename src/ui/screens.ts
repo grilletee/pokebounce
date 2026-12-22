@@ -108,6 +108,8 @@ export interface MenuActions {
   readonly onAccount?: () => void;
   /** Sprint 6A: what the account entry says under it ("Invitado", the nickname...). */
   readonly accountHint?: string;
+  /** Sprint 6A, block 6: the privacy policy and the terms, linked under the menu. */
+  readonly legal?: { readonly privacyUrl: string; readonly termsUrl: string };
 }
 
 /**
@@ -210,6 +212,23 @@ export class StartScreen {
       el('div', 'font-size:12px;opacity:0.75;', footer),
       el('div', 'font-size:11px;opacity:0.6;max-width:420px;margin-top:4px;', disclaimer),
     );
+    if (actions.legal !== undefined) {
+      const links = el('div', 'font-size:11px;opacity:0.75;');
+      links.dataset.legal = '';
+      const link = (label: string, href: string): HTMLAnchorElement => {
+        const a = el('a', 'color:#9fb4ff;pointer-events:auto;', label);
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        return a;
+      };
+      links.append(
+        link('Privacidad', actions.legal.privacyUrl),
+        document.createTextNode(' · '),
+        link('Términos', actions.legal.termsUrl),
+      );
+      parts.push(links);
+    }
     const paradeRow = trainer === null ? null : parade(trainer.parade);
     this.root.replaceChildren(
       this.backdrop.canvas,

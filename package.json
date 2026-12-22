@@ -25,6 +25,7 @@
     "bench:browser": "node tools/browser-bench/run.mjs",
     "playtest": "node tools/browser-bench/playtest.mjs",
     "smoke": "node tools/browser-bench/smoke.mjs",
+    "smoke:online": "tsx tools/browser-bench/smoke-online.ts",
     "bench:agency": "vitest run --config vitest.bench.config.ts agency",
     "bench:pressure": "vitest run --config vitest.bench.config.ts pressure",
     "bench:diagnosis": "vitest run --config vitest.bench.config.ts diagnosis",
